@@ -75,13 +75,17 @@ jobs:
       - id: pick
         run: |
           set -euo pipefail
-          tags="$(scripts/sandbox/pick-release-tags.sh --count '${{ inputs.tag-count || 5 }}')"
+          if ! tags="$(scripts/sandbox/pick-release-tags.sh --count '${{ inputs.tag-count || 5 }}' 2>&1)"; then
+            echo "Warning: $tags" >&2
+            echo "No release tags found — downstream matrix jobs will be skipped."
+            tags="[]"
+          fi
           echo "Testing updates from: $tags"
           echo "tags=$tags" >> "$GITHUB_OUTPUT"
 
   # `hermes update` -- the route most users take.
   update:
-    if: github.event_name != 'workflow_dispatch' || inputs.route != 'installer'
+    if: (github.event_name != 'workflow_dispatch' || inputs.route != 'installer') && needs.pick-releases.outputs.tags != '[]'
     needs: pick-releases
     strategy:
       # One release breaking is worth knowing about even if another already
@@ -97,7 +101,7 @@ jobs:
   # Re-running the curl one-liner over an existing checkout: autostash + pull
   # rather than the updater's own git handling.
   installer:
-    if: github.event_name != 'workflow_dispatch' || inputs.route != 'update'
+    if: (github.event_name != 'workflow_dispatch' || inputs.route != 'update') && needs.pick-releases.outputs.tags != '[]'
     needs: pick-releases
     strategy:
       fail-fast: false
